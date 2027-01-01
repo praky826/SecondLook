@@ -23,15 +23,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    app = importlib.import_module(".app", __package__)     # Qt loads only now
     try:
-        app = importlib.import_module(".app", __package__)
-    except ModuleNotFoundError as error:
-        if error.name != f"{__package__}.app":
-            raise
-        print("The app itself is not built yet (secondlook/app.py).")
-        return 1
-    app.build(args).run()
-    return 0
+        return app.build(args).run()
+    except app.CannotRun as error:
+        print(error)
+    except Exception as error:
+        where = app.write_error(error)
+        print(app.PROBLEM + (f"\nDetails: {where}" if where else ""))
+    return 1
 
 
 if __name__ == "__main__":
