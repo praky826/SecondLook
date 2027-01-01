@@ -1,0 +1,7 @@
+# Only the contrib build of OpenCV (MediaPipe needs it); never add opencv-python.
+mediapipe==1.5.0
+PySide6-Essentials==6.12.1
+opencv-contrib-python==5.1.0.95
+openai==3.77.0
+comtypes==1.5.1; sys_platform == "win32"
+numpy==2.4.6
