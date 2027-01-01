@@ -1,5 +1,7 @@
 """The parts of the Windows adapter that run anywhere."""
 from secondlook.contracts import Rect, Target
+from secondlook.fake.desktop import FakeDesktop
+from secondlook.mail import gmail
 from secondlook.tools import doctor
 from secondlook.win import actions, desktop, filters, hotkeys, uia, windows
 
@@ -150,13 +152,17 @@ def test_absolute_coordinates_land_on_the_same_pixel():
     assert actions.absolute((-5, 5000), SCREEN) == actions.absolute((0, 1079), SCREEN)
 
 
-def test_mail_text_length():
-    from secondlook.contracts import PageNode
-
-    nodes = [PageNode("group", "", "", "a3s aiL", Rect(0, 0, 500, 100), False),
-             PageNode("text", "hello", "", "", Rect(10, 10, 50, 20), False),
-             PageNode("text", "elsewhere", "", "", Rect(900, 10, 50, 20), False)]
-    assert doctor.mail_text_length(nodes) == 5
+def test_mail_report_uses_the_reply_reader_and_shows_no_text():
+    fake = FakeDesktop()
+    assert doctor.mail_report(fake.read_page()) == [
+        "Gmail in front: no (mail text not checked)"]
+    fake.click_on("Gmail (SecondLook)")
+    fake.click(fake.snapshot().targets[5].rect.centre)      # the first mail row
+    lines = doctor.mail_report(fake.read_page(), fake.size())
+    length = len(gmail.mail_text(fake.read_page()))
+    assert length and f"Mail text found: yes, {length} characters" in lines
+    assert "Reply button found: yes" in lines
+    assert "Sunday" not in " ".join(lines)
 
 
 def test_imports_and_idle_snapshot():

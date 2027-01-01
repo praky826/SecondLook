@@ -17,6 +17,7 @@ import sys
 import time
 
 from .. import paths
+from ..mail import gmail
 
 KEY_SETTINGS = ("OPENAI_API_KEY", "OPENAI_MODEL", "INFERENCE_API_KEY",
                 "INFERENCE_BASE_URL", "INFERENCE_MODEL", "SECONDLOOK_AI_PROVIDER")
@@ -52,15 +53,15 @@ def camera_status() -> str:
         return f"could not be checked: {type(error).__name__}"
 
 
-def mail_text_length(nodes) -> int:
-    """Characters of text inside Gmail's mail body (HTML class "a3s").
-
-    A rough check of whether Chrome shows the mail; the reply flow has its own
-    reading.
-    """
-    bodies = [n.rect for n in nodes if "a3s" in n.class_name.split()]
-    return sum(len(n.name) for n in nodes
-               if n.role == "text" and any(r.contains(n.rect.centre) for r in bodies))
+def mail_report(page, size: tuple[int, int] | None = None) -> list[str]:
+    """What the reply flow's own reader gets from this page: yes/no and lengths."""
+    if not gmail.is_gmail(page):
+        return ["Gmail in front: no (mail text not checked)"]
+    length = len(gmail.mail_text(page))
+    found = f"yes, {length} characters" if length else "no"
+    return ["Gmail in front: yes",
+            f"Mail text found: {found}",
+            f"Reply button found: {'yes' if gmail.reply_button(page, size) else 'no'}"]
 
 
 def _check_windows() -> dict:
@@ -99,11 +100,11 @@ def _check_windows() -> dict:
     except Exception as error:
         print(f"Reading the window: failed ({type(error).__name__})")
     else:
-        length = mail_text_length(page.nodes)
         total = sum(len(n.name) for n in page.nodes if n.role == "text")
         print(f"Reading the window: {len(page.nodes)} elements, "
               f"{total} characters of text, {took:.0f} ms")
-        print(f"Mail text found: {'yes, ' + str(length) + ' characters' if length else 'no'}")
+        for line in mail_report(page, (width, height)):
+            print(line)
         dump["page"] = dataclasses.asdict(page)
     return dump
 
