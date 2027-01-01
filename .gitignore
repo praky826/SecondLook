@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+*.task
+*.mp4
+*.avi
+calibration*.json
+app/data/
+build/
+dist/
