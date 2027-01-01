@@ -30,19 +30,22 @@ from .mail.reply_flow import ReplyFlow
 from .metrics import Metrics
 from .screens.first_run import FirstRun, SetupGame
 from .screens.one_dot import OneDot
+from .screens.settings import SettingsScreen
+from .ui import tray
 
 log = logging.getLogger(__name__)
 
 WORKERS = 4
 STOP_SECONDS = 1.8          # Ctrl+C and closing must finish within 2 s
 ERROR_LOG = "error.log"
+HELPER_SECONDS = 15.0       # windows are not lifted this long after the taskbar
 
 NOT_WINDOWS = ("SecondLook controls Windows, and this computer is not running it.\n"
                "To try it here, use the made-up desktop: python -m secondlook --dev --fake")
 ALREADY = "SecondLook is already running."
 PROBLEM = ("SecondLook hit a problem and has stopped. Your mouse and keyboard work "
            "as usual.")
-NOT_BUILT = "Not built yet."
+FINISH_SETUP = "Finish setup first."
 KEYS_TAKEN = "Another program holds the B or W key."
 
 
@@ -122,6 +125,9 @@ class App:
         self._lock: QLockFile | None = None
         self._started = False
         self.failed = False
+        self._tray: tray.Tray | None = None
+        self._up: dict[str, Screen] = {}        # screens that must not be opened twice
+        self._helper_until = 0.0
 
         if fake:
             from .fake.desktop import FakeDesktop
@@ -191,6 +197,7 @@ class App:
             else:
                 self.engine.say(KEYS_TAKEN)
         self._open_first()
+        self._start_tray()
         self._timer.start(round(1000 / T.ticks_per_second))
         return True
 
@@ -209,6 +216,9 @@ class App:
             if not (self.args.show_gaze or self.args.dev):
                 frame = dataclasses.replace(frame, gaze=None)
             self.overlay.show_frame(frame, self.settings)
+            if self._tray is not None:
+                self._tray.set_paused(frame.paused)
+                self._make_way()
         except Exception as error:
             self.crash(error)
 
@@ -218,6 +228,9 @@ class App:
             return
         self._started = False
         self._timer.stop()
+        if self._tray is not None:
+            _quietly(self._tray.close)
+            self._tray = None
         _quietly(self.overlay.close)
         self._workers.stop()
         parts = [self.source.stop, self.desktop.stop]
@@ -293,8 +306,18 @@ class App:
                 screen = self._one_dot()
             elif webcam:    # first run was done without a camera, or the screen changed
                 screen = SetupGame(lambda: None)
-        if screen is not None:
+        if isinstance(screen, (FirstRun, SetupGame)):
+            self._open_once("setup", screen)
+        elif screen is not None:
             self.engine.open(screen)
+
+    def _open_once(self, name: str, screen: Screen) -> None:
+        """Open a screen and remember it until it closes."""
+        if name in self._up:
+            return
+        screen.on_close = lambda: self._up.pop(name, None)
+        self._up[name] = screen
+        self.engine.open(screen)
 
     def _one_dot(self) -> OneDot:
         return OneDot(lambda: self.engine.say("Aim corrected."),
@@ -304,10 +327,49 @@ class App:
         self.engine.open(self._one_dot())
 
     def _offer_setup(self) -> None:
-        self.engine.open(SetupGame(lambda: None))
+        """The setup game: offered after misses, or "Redo setup"."""
+        if "setup" in self._up:
+            return
+        if "settings" in self._up:
+            self.engine.close(self._up["settings"])
+        self._open_once("setup", SetupGame(lambda: None))
 
     def _open_settings(self) -> None:
-        self.engine.say(NOT_BUILT)
+        if "setup" in self._up:             # it would spoil the measuring
+            self.engine.say(FINISH_SETUP)
+            return
+        self._open_once("settings", SettingsScreen(self._offer_setup))
+
+    # --- the helper's tray icon -----------------------------------------------
+
+    def _start_tray(self) -> None:
+        # At sign-in the tray may not be ready yet; on Windows Qt adds it later.
+        if not (tray.available() or sys.platform == "win32"):
+            return
+        self._tray = tray.Tray(self._open_settings, self.engine.toggle_pause,
+                               self._offer_setup, self.quit)
+        self._tray.show()
+        window = getattr(self.overlay, "screen_window", None)   # not with --fake
+        if window is not None:
+            tray.uncover_taskbar(window)
+
+    def _make_way(self) -> None:
+        """While a helper uses the taskbar or our menu, stop lifting our windows
+        above everything, or they would cover the menu and the hidden icons."""
+        raiser = getattr(self.overlay, "_raiser", None)         # not with --fake
+        if raiser is None:
+            return
+        now = time.monotonic()
+        if self._tray.menu_open() or tray.on_taskbar():
+            self._helper_until = now + HELPER_SECONDS
+        if now < self._helper_until:
+            raiser.stop()
+        elif not raiser.isActive():
+            raiser.start()
+
+    def quit(self) -> None:
+        """Leave at once; run() then frees the screen and stops the threads."""
+        self.qt.exit(0)
 
     def _before_click(self, target: Target) -> bool:
         if not self.flow.handles(target):
