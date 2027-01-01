@@ -1,6 +1,7 @@
 """From Gmail's Reply button to a saved draft (plan section 5). Nothing is sent.
 
-At most one of this flow's screens is open at a time. ``open_keyboard(text,
+At most one of this flow's screens is open at a time. While the AI writes, a
+waiting screen can be left; the late answer is then thrown away. ``open_keyboard(text,
 on_done, on_close)`` must show the keyboard and close it again itself before it
 calls on_done(text) or on_close().
 """
@@ -13,6 +14,7 @@ from ..contracts import Ctx, Screen, Target
 from ..screens.consent import ConsentScreen
 from ..screens.draft import DraftScreen
 from ..screens.replies import RepliesScreen
+from ..screens.waiting import WaitingScreen
 from . import gmail, provider, suggest
 
 GENERAL_REPLIES = ("Thank you for your message. I will reply soon.",
@@ -21,6 +23,7 @@ GENERAL_REPLIES = ("Thank you for your message. I will reply soon.",
 
 SAVED_MESSAGE = "Draft saved"
 TYPED_MESSAGE = "Typed into Gmail. Check that the draft was saved."
+DISCARD_QUESTION = "Discard what you wrote?"
 PROBLEMS = {
     gmail.NOT_GMAIL: "Gmail is not in front. Nothing was typed.",
     gmail.NO_REPLY: "Could not find Reply. Nothing was typed.",
@@ -40,7 +43,8 @@ class ReplyFlow:
         self.clock = clock
         self.timeout = suggest.TIMEOUT_SECONDS
         self._screen: Screen | None = None
-        self._working = False
+        self._working = False           # reading the mail or typing the draft
+        self._request = 0               # only this AI request's answer is wanted
         self._forget()
 
     def handles(self, target: Target) -> bool:
@@ -64,6 +68,20 @@ class ReplyFlow:
         self._mail = ""                 # kept in memory only, never logged
         self._earlier: list[str] = []
         self._replies: list[str] = []
+        self._offered: set[str] = set()
+        self._last: Callable[[], None] | None = None    # shows the last replies
+        self._abandon()
+
+    def _abandon(self) -> None:
+        """The answer still on its way, if any, is no longer wanted."""
+        self._request += 1
+
+    def _back(self) -> None:
+        """To the last replies shown, or to the mail if there were none."""
+        if self._last is None:
+            self._leave()
+        else:
+            self._last()
 
     def _show(self, screen: Screen) -> None:
         self._close()
@@ -81,7 +99,7 @@ class ReplyFlow:
 
     def _background(self, message: str, work: Callable, done: Callable,
                     failed: Callable) -> None:
-        """Hide our screens, work on another thread, then resume."""
+        """For reading and typing only: hide our screens, work on another thread, then resume."""
         def finish(callback: Callable, value) -> None:
             self._working = False
             self.ctx.busy(None)
@@ -127,19 +145,31 @@ class ReplyFlow:
 
     def _fetch(self, chosen: provider.Provider, message: str) -> None:
         mail, earlier, timeout = self._mail, tuple(self._earlier), self.timeout
+        self._abandon()
+        request = self._request
 
         def done(replies: list[str]) -> None:
-            self._replies = list(replies)
-            self._earlier += self._replies
-            self._show_replies()
+            if request == self._request:
+                self._replies = list(replies)
+                self._earlier += self._replies
+                self._show_replies()
 
         def failed(error: Exception) -> None:
-            self._general(str(error) if isinstance(error, suggest.SuggestError)
-                          else "The AI service did not work.")
+            if request == self._request:
+                self._general(str(error) if isinstance(error, suggest.SuggestError)
+                              else "The AI service did not work.")
 
-        self._background(message,
-                         lambda: suggest.suggest(chosen, mail, earlier, timeout),
-                         done, failed)
+        def own() -> None:
+            self._abandon()
+            self._write("", back=self._back)
+
+        def back() -> None:
+            self._abandon()
+            self._back()
+
+        self._show(WaitingScreen(message, own, back))
+        self.ctx.run(lambda: suggest.suggest(chosen, mail, earlier, timeout),
+                     done, failed)
 
     def _show_replies(self) -> None:
         def more() -> None:
@@ -149,6 +179,8 @@ class ReplyFlow:
             else:
                 self._fetch(choice.provider, "Writing three new replies")
 
+        self._last = self._show_replies
+        self._offered.update(self._replies)
         self._show(RepliesScreen(self._replies, self._draft,
                                  lambda: self._write("", back=self._show_replies),
                                  self._leave, on_more=more))
@@ -160,8 +192,13 @@ class ReplyFlow:
             else:
                 self._read()
 
+        def again() -> None:
+            self._general(reason)
+
+        self._last = again
+        self._offered.update(GENERAL_REPLIES)
         self._show(RepliesScreen(GENERAL_REPLIES, self._draft,
-                                 lambda: self._write("", back=lambda: self._general(reason)),
+                                 lambda: self._write("", back=again),
                                  self._leave, on_retry=retry, ai=False, note=reason))
 
     def _write(self, text: str, back: Callable[[], None] | None) -> None:
@@ -170,9 +207,21 @@ class ReplyFlow:
         self.open_keyboard(text, self._draft, back or self._leave)
 
     def _draft(self, text: str) -> None:
-        self._show(DraftScreen(text,
-                               lambda: self._write(text, back=lambda: self._draft(text)),
-                               lambda: self._save(text)))
+        def back() -> None:
+            if not text.strip() or text in self._offered:
+                self._back()
+                return
+
+            def discard() -> None:
+                if self._screen is screen:
+                    self._back()
+
+            self.ctx.confirm(DISCARD_QUESTION, discard)
+
+        screen = DraftScreen(text,
+                             lambda: self._write(text, back=lambda: self._draft(text)),
+                             lambda: self._save(text), back)
+        self._show(screen)
 
     def _save(self, text: str) -> None:
         if not text.strip():

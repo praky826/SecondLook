@@ -9,11 +9,12 @@ import pytest
 from secondlook import config
 from secondlook.fake.desktop import MAILS, FakeDesktop
 from secondlook.mail import provider, suggest
-from secondlook.mail.reply_flow import (GENERAL_REPLIES, SAVED_MESSAGE, TYPED_MESSAGE,
-                                        ReplyFlow)
+from secondlook.mail.reply_flow import (DISCARD_QUESTION, GENERAL_REPLIES,
+                                        SAVED_MESSAGE, TYPED_MESSAGE, ReplyFlow)
 from secondlook.screens.consent import ConsentScreen
 from secondlook.screens.draft import DraftScreen
 from secondlook.screens.replies import NO_AI_LABEL, RepliesScreen
+from secondlook.screens.waiting import WaitingScreen
 
 THREE = ["Yes, I will come.", "Sorry, I cannot.", "Let me check."]
 
@@ -82,6 +83,19 @@ class FakeCtx:
         self.said = []
         self.busy_log = []
         self.logged = []
+        self.questions = []             # (question, action) from confirm
+        self.hold = False               # True: keep work for finish()
+        self.held = []
+
+    def confirm(self, question, action):
+        self.questions.append((question, action))
+
+    def finish(self):
+        """Do the oldest held work, as a late answer would arrive."""
+        work, done, failed = self.held.pop(0)
+        self.hold = False
+        self.run(work, done, failed)
+        self.hold = True
 
     def open(self, screen):
         self.screens.append(screen)
@@ -99,6 +113,9 @@ class FakeCtx:
         self.logged.append((event, numbers))
 
     def run(self, work, done, failed=None):
+        if self.hold:
+            self.held.append((work, done, failed))
+            return
         try:
             result = work()
         except Exception as error:
@@ -212,6 +229,22 @@ def test_time_out(server):
         suggest.suggest(provider.choose(server.env()).provider, "hi", timeout=0.1)
 
 
+def test_total_time_limit_and_no_retry_after_it(server):
+    server.delay = 2.0
+    chosen = provider.choose(server.env()).provider
+    began = time.monotonic()
+    with pytest.raises(suggest.SuggestError, match="too long"):
+        suggest.suggest(chosen, "hi", timeout=0.5)
+    assert time.monotonic() - began < 1.5 and len(server.requests) == 1
+
+
+def test_no_retry_with_little_time_left(server):
+    server.answers, server.delay = ["broken ["], 0.2
+    with pytest.raises(suggest.SuggestError):
+        suggest.suggest(provider.choose(server.env()).provider, "hi", timeout=3.0)
+    assert len(server.requests) == 1
+
+
 # --- the flow ----------------------------------------------------------------
 
 def test_handles(clock):
@@ -320,3 +353,79 @@ def test_things_going_wrong(options, typed, message, clock):
     assert message in ctx.said[-1]
     assert ("draft_saved" in [e for e, _ in ctx.logged]) == typed
     never_sent(desktop)
+
+
+# --- back and waiting ----------------------------------------------------------
+
+def waiting_flow(server, clock):
+    desktop = open_mail()
+    ctx, flow, keyboards = make_flow(desktop, server.env(), clock)
+    ctx.settings.consent["inference"] = True
+    return desktop, ctx, flow, keyboards
+
+
+def test_back_from_an_offered_reply(server, clock):
+    desktop, ctx, flow, _ = waiting_flow(server, clock)
+    flow.start()
+    ctx.screen.on_select("reply0")
+    ctx.screen.on_select("back")
+    assert ctx.screen.replies == THREE and not ctx.questions
+    assert not desktop.reply_text
+
+
+def test_back_asks_before_discarding_typed_text(server, clock):
+    desktop, ctx, flow, keyboards = waiting_flow(server, clock)
+    flow.start()
+    ctx.screen.on_select("own")
+    keyboards[-1][1]("my words")
+    ctx.screen.on_select("back")
+    assert ctx.questions[-1][0] == DISCARD_QUESTION
+    assert isinstance(ctx.screen, DraftScreen)          # until Yes
+    ctx.questions[-1][1]()
+    assert ctx.screen.replies == THREE and not desktop.reply_text
+
+
+def test_back_without_replies_returns_to_the_mail(server, clock):
+    desktop = open_mail()
+    ctx, flow, keyboards = make_flow(desktop, server.env(), clock)
+    ctx.settings.ai = False
+    flow.start()
+    keyboards[-1][1]("my words")
+    ctx.screen.on_select("back")
+    ctx.questions[-1][1]()
+    assert ctx.screens == [] and not desktop.reply_text
+
+
+def test_cancel_while_waiting_drops_the_late_answer(server, clock):
+    desktop, ctx, flow, _ = waiting_flow(server, clock)
+    ctx.hold = True
+    flow.start()
+    ctx.finish()                                        # the mail is read
+    assert isinstance(ctx.screen, WaitingScreen) and ctx.busy_log[-1] is None
+    ctx.screen.on_select("back")
+    assert ctx.screens == []
+    flow.start()                                        # not blocked
+    busy_before = list(ctx.busy_log)
+    ctx.finish()                                        # the abandoned answer
+    assert ctx.screens == [] and ctx.busy_log == busy_before
+
+
+def test_write_my_own_while_waiting(server, clock):
+    _, ctx, flow, keyboards = waiting_flow(server, clock)
+    ctx.hold = True
+    flow.start()
+    ctx.finish()
+    ctx.screen.on_select("own")
+    ctx.finish()
+    assert ctx.screens == [] and keyboards[-1][0] == ""
+
+
+def test_back_while_waiting_for_new_ones(server, clock):
+    _, ctx, flow, _ = waiting_flow(server, clock)
+    flow.start()
+    ctx.hold = True
+    ctx.screen.on_widen("reply2")
+    ctx.screen.on_select("back")
+    server.answers = [json.dumps(["d", "e", "f"])]
+    ctx.finish()
+    assert ctx.screen.replies == THREE
