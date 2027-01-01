@@ -182,7 +182,7 @@ def draw_side(p: QPainter, buttons: tuple[Button, ...], width: float) -> None:
 def glow_reach(size: str) -> float:
     """How far outside its box the glow can draw."""
     far = max(theme.GLOW_NEAR[1], theme.GLOW_FAR[0])
-    return theme.GLOW_OFFSET + theme.GLOW_LINE[size] + far * theme.GLOW_REACH[size] + 2
+    return theme.GLOW_OFFSET + theme.GLOW_LINE[size] + far + 2
 
 
 def pulse(seconds: float) -> float:
@@ -202,14 +202,16 @@ def draw_glow(p: QPainter, glow: Rect, colour: str = "yellow", size: str = "norm
     outer = theme.GLOW_OFFSET + line
 
     def reach(values: tuple[int, int, int]) -> float:
-        return (values[0] + (values[1] - values[0]) * phase) * theme.GLOW_REACH[size]
+        return values[0] + (values[1] - values[0]) * phase
 
     layers = [(reach(v), v[2]) for v in (theme.GLOW_NEAR, theme.GLOW_FAR)]
     step = 2
     for out in range(0, int(max(r for r, _ in layers)), step):
-        alpha = sum(strength * max(0.0, 1 - out / r) ** 1.5 for r, strength in layers)
+        clear = 1.0     # the two lights lie over each other, as the shadows do in CSS
+        for r, strength in layers:
+            clear *= 1 - strength / 255 * max(0.0, 1 - out / r) ** 1.5
         light = QColor(base)
-        light.setAlpha(min(255, int(alpha)))
+        light.setAlpha(round(255 * (1 - clear)))
         away = outer + out + step / 2
         _outline(p, _grow(box, away), light, step, theme.GLOW_RADIUS + away)
     away = theme.GLOW_OFFSET + line / 2

@@ -7,7 +7,6 @@ FONTS = ["Segoe UI", "DejaVu Sans"]
 
 GLOW = {"yellow": "#ffb300", "blue": "#2f8cff", "green": "#16c172"}
 GLOW_LINE = {"normal": 5, "large": 11}      # solid outline
-GLOW_REACH = {"normal": 1.0, "large": 1.4}  # how far the soft light spreads
 GLOW_OFFSET = 1
 GLOW_RADIUS = 10
 # (reach at the low point, reach at the high point, strength 0..255)
