@@ -30,6 +30,7 @@ class Tuning:
     release_seconds: float = 0.4
     blink_lookback_seconds: float = 0.1
     # Clicking
+    scan_max_age_seconds: float = 2.5   # since the scan finished; older: no click
     small_target_px: float = 400.0      # smaller targets teach the model
     correction_weight: int = 3
     max_examples: int = 200

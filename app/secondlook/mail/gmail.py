@@ -19,7 +19,7 @@ POLL_SECONDS = 0.25
 
 # Results of insert_draft.
 SAVED = "saved"             # typed and Gmail showed "Draft saved"
-TYPED = "typed"             # typed, but "Draft saved" was not seen
+TYPED = "typed"             # typing started, "Draft saved" was not seen
 NOT_GMAIL = "not_gmail"     # nothing typed: Gmail is not in front
 NO_REPLY = "no_reply"       # nothing typed: no reply box and no Reply button
 NO_FOCUS = "no_focus"       # nothing typed: the box never had the keyboard
@@ -186,7 +186,11 @@ def insert_draft(desktop: Desktop, text: str,
 
     if _wait(desktop, focused, FOCUS_SECONDS, sleep, clock) is None:
         return NO_FOCUS
-    desktop.type_text(text)
-    if _wait(desktop, draft_saved, SAVED_SECONDS, sleep, clock) is None:
+    # From here some or all of the words may be in the box. An error must not
+    # look like "nothing was typed", or Done would type them a second time.
+    try:
+        desktop.type_text(text)
+        saved = _wait(desktop, draft_saved, SAVED_SECONDS, sleep, clock) is not None
+    except Exception:
         return TYPED
-    return SAVED
+    return SAVED if saved else TYPED

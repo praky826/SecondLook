@@ -1,15 +1,21 @@
 """The opaque window for a full screen View. It never takes focus, but a helper
-can click its buttons with the mouse."""
+can click its buttons with the mouse.
+
+It also draws the "Helper" button, which is for the mouse only: it is not in
+View.buttons, so the eyes can never glow or click it."""
 from __future__ import annotations
 
 from typing import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QMouseEvent, QPainter, QPaintEvent
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
 from ..contracts import View, Zoom
-from . import painter, scale
+from ..screens.layout import Layout
+from . import painter, scale, theme
+
+_HELPER = (1800, 6, 112, 36)     # 1920x1080 units: the top right corner
 
 
 class ScreenWindow(QWidget):
@@ -26,6 +32,10 @@ class ScreenWindow(QWidget):
         self._size = size
         self._ratio = ratio
         self._on_click = on_click
+        self.on_helper: Callable[[], None] | None = None    # no button without it
+        layout = Layout(*size)
+        self.helper_rect = layout.rect(*_HELPER)
+        self._helper_font = layout.font(22)
         self._view: View | None = None
         self._zoom: Zoom | None = None
 
@@ -50,7 +60,16 @@ class ScreenWindow(QWidget):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         scale.apply(p, self._ratio)
         painter.draw_view(p, self._view, self._size, self._zoom)
+        if self.on_helper is not None:
+            self._draw_helper(p)        # outside the zoom: it stays put
         p.end()
+
+    def _draw_helper(self, p: QPainter) -> None:
+        box = scale.rect(self.helper_rect, 1.0)     # the painter takes physical pixels
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(*theme.PANEL))
+        p.drawRoundedRect(box, box.height() / 3, box.height() / 3)
+        painter.draw_text(p, "Helper", box, self._helper_font, QColor(theme.PAGE_SOFT))
 
     def button_at(self, point: tuple[float, float]) -> str | None:
         """The button shown at this physical screen point."""
@@ -66,6 +85,12 @@ class ScreenWindow(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        chosen = self.button_at(scale.physical_point(event.position(), self._ratio))
+        point = scale.physical_point(event.position(), self._ratio)
+        # First, and before any zoom: the Helper button is never magnified.
+        if (self._view is not None and self.on_helper is not None
+                and self.helper_rect.contains(point)):
+            self.on_helper()
+            return
+        chosen = self.button_at(point)
         if chosen is not None:
             self._on_click(chosen)

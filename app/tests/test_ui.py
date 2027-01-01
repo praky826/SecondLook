@@ -1,7 +1,8 @@
 """Drawing, offscreen. Nothing here needs a real screen."""
 import pytest
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from secondlook.config import Settings
@@ -109,6 +110,46 @@ def test_overlay_windows_and_helper_click(qapp, ratio):
     assert not window.isVisible()
     overlay.close()
     assert clicked == []
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.25])
+def test_helper_button_is_for_the_mouse_only(qapp, ratio):
+    overlay = Overlay(SIZE, ratio=ratio)
+    window = overlay.screen_window
+    clicked, helped = [], []
+    overlay.on_mouse = clicked.append
+    # A view button under the Helper button: the Helper button must win.
+    view = View(buttons=(Button("a", "A", Rect(1700, 0, 220, 100)),))
+    overlay.show_frame(frame(view=view), Settings())
+    centre = window.helper_rect.centre
+    at = QPoint(round(centre[0] / ratio), round(centre[1] / ratio))
+
+    def click():
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=at)
+
+    click()                                     # no callback: not there
+    assert clicked == ["a"] and helped == []
+    overlay.on_helper = lambda: helped.append(True)
+    click()
+    assert clicked == ["a"] and helped == [True]
+    overlay.show_frame(frame(view=view, zoom=Zoom(200, 200, 2.0)), Settings())
+    click()                                     # zoom does not move it
+    assert helped == [True, True]
+    assert [b.id for b in view.buttons] == ["a"]
+    overlay.close()
+
+
+def test_windows_are_not_lifted_over_an_open_menu(qapp, monkeypatch):
+    overlay = Overlay(SIZE, ratio=1.0)
+    lifted = []
+    monkeypatch.setattr(overlay, "raise_", lambda: lifted.append(True))
+    monkeypatch.setattr(QApplication, "activePopupWidget", staticmethod(lambda: overlay))
+    overlay._raise_windows()
+    assert lifted == []
+    monkeypatch.setattr(QApplication, "activePopupWidget", staticmethod(lambda: None))
+    overlay._raise_windows()
+    assert lifted == [True]
+    overlay.close()
 
 
 def test_zoom_grabs_once_and_drops_the_picture(qapp):

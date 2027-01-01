@@ -1,17 +1,15 @@
-"""The icon near the clock, for a helper with a mouse, and the room it needs.
+"""The icon near the clock and its menu, for a helper with a mouse.
 
-Our full screens cover the whole screen and stay on top, so without help a
-helper could not reach the tray while one shows. uncover_taskbar() cuts the
-taskbar out of such a window; on_taskbar() says when the helper is there.
+Full screens cover the whole screen, tray included, so their "Helper" button
+opens the same menu (open_menu).
 """
 from __future__ import annotations
 
 from typing import Callable
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (QAction, QColor, QCursor, QGuiApplication, QIcon, QPainter,
-                           QPen, QPixmap, QRegion)
-from PySide6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtGui import QAction, QColor, QCursor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 _SIDE = 64
 
@@ -59,8 +57,12 @@ class Tray:
 
     def _activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:     # a left click too
-            self.menu.popup(QCursor.pos())
-            self.menu.raise_()
+            self.open_menu()
+
+    def open_menu(self) -> None:
+        """The menu at the mouse, whether or not the icon can be seen."""
+        self.menu.popup(QCursor.pos())
+        self.menu.raise_()
 
     def show(self) -> None:
         self.icon.show()
@@ -69,9 +71,6 @@ class Tray:
         text = "Resume" if paused else "Pause"
         if self.pause_action.text() != text:
             self.pause_action.setText(text)
-
-    def menu_open(self) -> bool:
-        return self.menu.isVisible()
 
     def close(self) -> None:
         """Take the icon away, so that no dead one is left behind."""
@@ -82,21 +81,3 @@ class Tray:
 def available() -> bool:
     return QSystemTrayIcon.isSystemTrayAvailable()
 
-
-def uncover_taskbar(window: QWidget) -> None:
-    """Leave the taskbar's strip of the screen out of this full screen window."""
-    screen = QGuiApplication.primaryScreen()
-    if screen is None:
-        return
-    whole, free = screen.geometry(), screen.availableGeometry()
-    if free != whole:
-        window.setMask(QRegion(free.translated(-whole.topLeft())))
-
-
-def on_taskbar() -> bool:
-    """Is the mouse on the taskbar?"""
-    screen = QGuiApplication.primaryScreen()
-    if screen is None:
-        return False
-    at = QCursor.pos()
-    return screen.geometry().contains(at) and not screen.availableGeometry().contains(at)

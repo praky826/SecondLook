@@ -1,4 +1,6 @@
 """Gmail reading on made-up pages, and typing the draft on the fake desktop."""
+import pytest
+
 from secondlook.contracts import Page, PageNode, Rect
 from secondlook.fake.desktop import ADDRESS, MAILS, FakeDesktop
 from secondlook.mail import gmail
@@ -69,3 +71,24 @@ def test_insert_draft_types_nothing_outside_gmail(clock):
     desktop = FakeDesktop(clock=clock)
     assert gmail.insert_draft(desktop, "Yes", clock.advance, clock) == gmail.NOT_GMAIL
     assert not [a for a in desktop.actions if a[0] in ("click", "type_text")]
+
+
+@pytest.mark.parametrize("step", ["type_text", "read_page"])
+def test_an_error_once_typing_has_started_counts_as_typed(step, clock):
+    desktop = FakeDesktop(clock=clock)
+    desktop.place = "mail"
+    real_type, real_read = desktop.type_text, desktop.read_page
+
+    def broken(*args):
+        raise OSError("gone")
+
+    def type_then_break(text):
+        real_type(text)
+        if step == "type_text":
+            broken()
+        desktop.read_page = broken
+
+    desktop.type_text = type_then_break
+    assert gmail.insert_draft(desktop, "Yes", clock.advance, clock) == gmail.TYPED
+    desktop.read_page = real_read
+    assert desktop.reply_text == "Yes" and not desktop.sent

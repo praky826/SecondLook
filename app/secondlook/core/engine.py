@@ -25,6 +25,7 @@ from .risk import risky_at_click
 
 MOVED = "That moved. Look again."
 NOTHING = "Nothing to click there."
+STALE = "Screen not read yet. Look again."
 
 
 class Engine:
@@ -226,6 +227,8 @@ class Engine:
             self.say(NOTHING)
             return
         if chosen.origin == "windows":
+            if self._refuse_stale():
+                return
             pool: tuple[Target, ...] | list[Target] = self.desktop.snapshot().targets
         else:
             pool = self._layer_targets()
@@ -258,6 +261,16 @@ class Engine:
         else:
             self._activate(target, learn, numbers)
 
+    def _refuse_stale(self) -> bool:
+        """True, and say so, if the scan is too old to click from: what it found
+        may have moved, and something else may be there now."""
+        age = self.now() - self.desktop.snapshot().taken_at
+        if age <= T.scan_max_age_seconds:
+            return False
+        self.say(STALE)
+        self.desktop.refresh()
+        return True
+
     def _activate(self, target: Target, learn: Callable[[], None],
                   numbers: dict[str, int]) -> None:
         """before_click, risk check, the real click, after_click, learn, refresh."""
@@ -272,6 +285,8 @@ class Engine:
             return
 
         def confirmed() -> None:
+            if self._refuse_stale():
+                return
             newest = next((t for t in self.desktop.snapshot().targets
                            if t.id == target.id), None)
             if newest is None or newest.name != target.name:

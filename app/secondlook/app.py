@@ -38,7 +38,6 @@ log = logging.getLogger(__name__)
 WORKERS = 4
 STOP_SECONDS = 1.8          # Ctrl+C and closing must finish within 2 s
 ERROR_LOG = "error.log"
-HELPER_SECONDS = 15.0       # windows are not lifted this long after the taskbar
 
 NOT_WINDOWS = ("SecondLook controls Windows, and this computer is not running it.\n"
                "To try it here, use the made-up desktop: python -m secondlook --dev --fake")
@@ -127,7 +126,6 @@ class App:
         self.failed = False
         self._tray: tray.Tray | None = None
         self._up: dict[str, Screen] = {}        # screens that must not be opened twice
-        self._helper_until = 0.0
 
         if fake:
             from .fake.desktop import FakeDesktop
@@ -218,7 +216,6 @@ class App:
             self.overlay.show_frame(frame, self.settings)
             if self._tray is not None:
                 self._tray.set_paused(frame.paused)
-                self._make_way()
         except Exception as error:
             self.crash(error)
 
@@ -340,7 +337,7 @@ class App:
             return
         self._open_once("settings", SettingsScreen(self._offer_setup))
 
-    # --- the helper's tray icon -----------------------------------------------
+    # --- the helper's menu ----------------------------------------------------
 
     def _start_tray(self) -> None:
         # At sign-in the tray may not be ready yet; on Windows Qt adds it later.
@@ -349,23 +346,9 @@ class App:
         self._tray = tray.Tray(self._open_settings, self.engine.toggle_pause,
                                self._offer_setup, self.quit)
         self._tray.show()
-        window = getattr(self.overlay, "screen_window", None)   # not with --fake
-        if window is not None:
-            tray.uncover_taskbar(window)
-
-    def _make_way(self) -> None:
-        """While a helper uses the taskbar or our menu, stop lifting our windows
-        above everything, or they would cover the menu and the hidden icons."""
-        raiser = getattr(self.overlay, "_raiser", None)         # not with --fake
-        if raiser is None:
-            return
-        now = time.monotonic()
-        if self._tray.menu_open() or tray.on_taskbar():
-            self._helper_until = now + HELPER_SECONDS
-        if now < self._helper_until:
-            raiser.stop()
-        elif not raiser.isActive():
-            raiser.start()
+        # The "Helper" button on full screens opens the same menu. With --fake the
+        # overlay is a FakeWindow, which draws no such button and ignores this.
+        self.overlay.on_helper = self._tray.open_menu
 
     def quit(self) -> None:
         """Leave at once; run() then frees the screen and stops the threads."""

@@ -1,4 +1,9 @@
 """The parts of the Windows adapter that run anywhere."""
+import sys
+from types import SimpleNamespace
+
+import pytest
+
 from secondlook.contracts import Rect, Target
 from secondlook.fake.desktop import FakeDesktop
 from secondlook.mail import gmail
@@ -150,6 +155,22 @@ def test_absolute_coordinates_land_on_the_same_pixel():
             value = actions.absolute((pixel, 0), (length, length))[0]
             assert 0 <= value <= 65535 and value * length // 65536 == pixel
     assert actions.absolute((-5, 5000), SCREEN) == actions.absolute((0, 1079), SCREEN)
+
+
+@pytest.mark.parametrize("default_opens, tried", [(True, [()]), (False, [(), (700,)])])
+def test_camera_check_opens_like_the_app(monkeypatch, default_opens, tried):
+    calls = []
+
+    def capture(index, *method):
+        calls.append(method)
+        opened = default_opens or bool(method)
+        return SimpleNamespace(isOpened=lambda: opened, release=lambda: None,
+                               read=lambda: (False, None))
+
+    monkeypatch.setitem(sys.modules, "cv2",
+                        SimpleNamespace(VideoCapture=capture, CAP_DSHOW=700))
+    assert doctor.camera_status() == "opens, but gave no picture"
+    assert calls == tried
 
 
 def test_mail_report_uses_the_reply_reader_and_shows_no_text():

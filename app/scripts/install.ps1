@@ -49,6 +49,7 @@ try {
     $link = $shell.CreateShortcut((Join-Path $desktop 'SecondLook.lnk'))
     $link.TargetPath = Join-Path $app 'run.bat'
     $link.WorkingDirectory = $app
+    $link.WindowStyle = 7     # minimised
     $link.Save()
 
     $link = $shell.CreateShortcut((Join-Path $desktop 'Gmail (SecondLook).lnk'))

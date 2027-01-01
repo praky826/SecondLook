@@ -131,4 +131,18 @@ def test_tray_menu_calls():
     assert called == ["settings", "pause", "redo", "quit"]
     icon.set_paused(True)
     assert icon.pause_action.text() == "Resume"
+    icon.open_menu()                    # the Helper button: the icon is not shown
+    assert icon.menu.isVisible()
     icon.close()
+    assert not icon.menu.isVisible()
+
+
+def test_helper_is_connected_to_the_tray_menu(monkeypatch):
+    monkeypatch.setattr(tray, "available", lambda: True)
+    Settings(first_run_done=True).save()
+    app = build(parse_args(["--dev", "--fake"]))
+    try:
+        assert app.start()
+        assert app.overlay.on_helper == app._tray.open_menu
+    finally:
+        app.stop()

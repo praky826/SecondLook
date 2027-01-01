@@ -14,6 +14,7 @@ from secondlook.config import Settings
 from secondlook.contracts import Blink, Gaze, Widen
 from secondlook.fake.desktop import GMAIL_ICON
 from secondlook.screens.first_run import FirstRun
+from secondlook.screens.settings import SettingsScreen
 
 
 @pytest.fixture
@@ -110,11 +111,14 @@ def test_text_field_opens_the_keyboard(app):
     until(app, lambda: frame(app).view is not None)
 
 
-def test_settings_is_not_built(app):
+def test_settings_opens_and_closes(app):
     app.step()
     app.engine.select("side.settings")
     app.step()
-    assert frame(app).message == "Not built yet."
+    assert isinstance(app.engine._screens[-1], SettingsScreen)
+    app.engine.select("close")
+    app.step()
+    assert not app.engine._screens and frame(app).view is None
 
 
 def test_start_shows_first_run_and_stops_quickly():

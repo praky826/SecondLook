@@ -21,7 +21,7 @@ CHOICES = {
 NO_KEY = "no key set"
 NOT_SAVED = "Changed, but this could not be saved."
 
-# 1920x1080 units. The last row ends above the taskbar, which stays uncovered.
+# 1920x1080 units. The screen covers everything, taskbar included.
 _TOP, _ROW_W, _ROW_H, _GAP, _NOTE_H = 130, 1100, 96, 12, 38
 
 

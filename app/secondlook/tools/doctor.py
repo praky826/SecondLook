@@ -38,7 +38,11 @@ def camera_status() -> str:
     try:
         import cv2
 
-        camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        # Opened the way input/webcam.py does it: default method, then DirectShow.
+        camera = cv2.VideoCapture(0)
+        if not camera.isOpened():
+            camera.release()
+            camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         try:
             if not camera.isOpened():
                 return "did NOT open"

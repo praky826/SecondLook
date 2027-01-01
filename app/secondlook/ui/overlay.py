@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QPainter, QPaintEvent, QPixmap
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from ..contracts import Frame, Rect
 from . import painter, scale, theme
@@ -20,7 +20,7 @@ class Overlay(QWidget):
     """Draws Frames. screen_size is the primary screen in physical pixels.
 
     Needs a running QApplication. Set on_mouse(button_id) to hear a helper's
-    clicks on full screens.
+    clicks on full screens, and on_helper() to give them a "Helper" button.
     """
 
     def __init__(self, screen_size: tuple[int, int], ratio: float | None = None) -> None:
@@ -78,6 +78,17 @@ class Overlay(QWidget):
         elif not self._animation.isActive():
             self._animation.start(theme.FRAME_MS)
         self.update()
+
+    @property
+    def on_helper(self) -> Callable[[], None] | None:
+        """Called by a mouse click on "Helper", which full screens show only
+        while this is set. The overlay is not raised: it would cover the menu."""
+        return self.screen_window.on_helper
+
+    @on_helper.setter
+    def on_helper(self, call: Callable[[], None] | None) -> None:
+        self.screen_window.on_helper = call
+        self.screen_window.update()
 
     def close(self) -> bool:
         for timer in (self._raiser, self._animation, self._grab_timer):
@@ -137,6 +148,8 @@ class Overlay(QWidget):
 
     def _raise_windows(self) -> None:
         # raise_() does not activate these windows (WindowDoesNotAcceptFocus).
+        if QApplication.activePopupWidget() is not None:
+            return              # one of our menus is open: do not cover it
         if self.screen_window.isVisible():
             self.screen_window.raise_()
         self.raise_()

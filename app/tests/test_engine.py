@@ -1,10 +1,10 @@
 """The rules of SECONDLOOK section 4 and the side bar, on FakeDesktop."""
 import pytest
 
-from secondlook.config import Settings
+from secondlook.config import Settings, T
 from secondlook.contracts import Blink, Button, Gaze, Rect, Screen, View, Widen
 from secondlook.core import sidebar
-from secondlook.core.engine import MOVED, Engine
+from secondlook.core.engine import MOVED, STALE, Engine
 
 
 class Rig:
@@ -104,6 +104,34 @@ def test_a_target_that_left_the_scan_is_not_clicked(rig):
     rig.engine.handle(Blink(rig.clock(), began))
     assert not rig.done("click")
     assert rig.engine.tick().message == MOVED
+
+
+def age_scans(rig, seconds):
+    """From now on every scan reads as this old."""
+    rig.desktop.clock = lambda: rig.clock() - seconds
+
+
+def test_an_old_scan_is_not_clicked(rig):
+    age_scans(rig, T.scan_max_age_seconds + 0.1)
+    rig.look_at("Notes")
+    assert rig.blink().message == STALE
+    assert not rig.done("click") and rig.done("refresh")
+
+
+def test_a_slow_scan_is_still_clicked(rig):
+    age_scans(rig, T.scan_max_age_seconds - 0.1)
+    rig.look_at("Notes")
+    rig.blink()
+    assert rig.desktop.clicked == ["Notes"]
+
+
+def test_confirm_does_not_click_from_an_old_scan(rig):
+    rig.to_mail()
+    rig.look_at("Send")
+    rig.blink()
+    age_scans(rig, T.scan_max_age_seconds + 0.1)
+    assert rig.blink().message == STALE
+    assert not rig.done("click") and not rig.desktop.sent
 
 
 def test_nothing_glows_far_from_everything(rig):
