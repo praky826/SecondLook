@@ -93,9 +93,12 @@ class FakeCtx:
     def finish(self):
         """Do the oldest held work, as a late answer would arrive."""
         work, done, failed = self.held.pop(0)
-        self.hold = False
-        self.run(work, done, failed)
-        self.hold = True
+        try:                    # hold stays on: work started by done is held too
+            result = work()
+        except Exception as error:
+            failed(error)
+        else:
+            done(result)
 
     def open(self, screen):
         self.screens.append(screen)
