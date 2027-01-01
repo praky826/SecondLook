@@ -22,6 +22,11 @@ WEAK_WIDEN = "Widening was hard to see. You can change this in Settings."
 NO_FACE = "I cannot see your face. Waiting until I can."
 READY = "You are ready."
 
+PRACTICE_SKIP_SECONDS = 20.0    # without success in one step, with a face seen
+SKIP_SOON = "No hurry. You can skip this in a moment."
+SKIP = "Go on without practice"
+READY_SKIPPED = "You are ready. If the wrong thing glows, look away and back."
+
 
 class SetupGame(Screen):
     """13 dots, one long blink, one widen. Also used by "Redo setup"."""
@@ -207,14 +212,20 @@ class FirstRun(Screen):
         self.ctx: Ctx | None = None
         self.status: EyeStatus | None = None
         self.step = "welcome"       # "welcome", "camera", "setup", "practice", "done"
-        self.practice = 1           # 1 blink Box A, 2 widen on Box B, 3 blink a box
+        self._practice_step(1)      # 1 blink Box A, 2 widen on Box B, 3 blink a box
         self.setup = SetupGame(self._setup_done)
         self.setup.closes_itself = False
 
     def on_open(self, ctx: Ctx) -> None:
         self.ctx = ctx
         self.step = "welcome"
-        self.practice = 1
+        self._practice_step(1)
+
+    def _practice_step(self, number: int) -> None:
+        self.practice = number
+        self.waited = 0.0           # seconds with a face seen, in this step
+        self.last_tick: float | None = None
+        self.can_skip = False
 
     def on_status(self, status: EyeStatus) -> None:
         self.status = status
@@ -223,6 +234,12 @@ class FirstRun(Screen):
     def on_tick(self, now: float) -> None:
         if self.step == "setup":
             self.setup.on_tick(now)
+        elif self.step == "practice":
+            last, self.last_tick = self.last_tick, now
+            if last is not None and (self.status is None or self.status.face):
+                self.waited += now - last
+                if self.waited >= PRACTICE_SKIP_SECONDS:
+                    self.can_skip = True
 
     def _camera_ok(self) -> bool:
         s = self.status
@@ -239,7 +256,7 @@ class FirstRun(Screen):
 
     def _setup_done(self) -> None:
         self.step = "practice"
-        self.practice = 1
+        self._practice_step(1)
 
     def on_blink(self, blink: Blink) -> bool:
         if self.step == "setup":
@@ -256,8 +273,10 @@ class FirstRun(Screen):
             if button_id in ("start", "continue"):
                 self._advance()
         elif self.step == "practice":
-            if self.practice == 1 and button_id == "box_a":
-                self.practice = 2
+            if button_id == "skip" and self.can_skip:
+                self._finish(READY_SKIPPED)
+            elif self.practice == 1 and button_id == "box_a":
+                self._practice_step(2)
             elif self.practice == 3 and button_id in ("box_a", "box_b"):
                 self._finish()
 
@@ -265,15 +284,15 @@ class FirstRun(Screen):
         if self.step != "practice":
             return True
         if self.practice == 2 and button_id == "box_b":
-            self.practice = 3
+            self._practice_step(3)
         return False                # the engine moves the glow to the next box
 
-    def _finish(self) -> None:
+    def _finish(self, message: str = READY) -> None:
         self.step = "done"
         self.ctx.settings.first_run_done = True
         try:
             self.ctx.settings.save()
-            self.ctx.say(READY)
+            self.ctx.say(message)
         except OSError:
             self.ctx.say("You are ready, but this could not be saved.")
         self.ctx.close(self)
@@ -300,13 +319,16 @@ class FirstRun(Screen):
             words = ("Look at Box A and long blink.",
                      "Look at Box B, then widen your eyes: the glow moves away.",
                      "Now long blink on the glowing box to finish.")[self.practice - 1]
-            a, b = lay.row(2, 520, 420, 240, 120)
-            texts = [text(f"Quick practice {self.practice} of 3", 180, 52),
-                     text(words, 320)]
+            texts = [text(f"Quick practice {self.practice} of 3", 180, 52)]
+            if self.can_skip:
+                buttons = (Button("skip", SKIP, lay.centred(520, 700, 240), "primary"),)
+            else:
+                a, b = lay.row(2, 520, 420, 240, 120)
+                buttons = (Button("box_a", "Box A", a), Button("box_b", "Box B", b))
+                texts += [text(words, 320), text(SKIP_SOON, 420, 30, True)]
             if self.setup.warning:
                 texts.append(text(self.setup.warning, 880, 30, True))
-            return View(buttons=(Button("box_a", "Box A", a), Button("box_b", "Box B", b)),
-                        texts=tuple(texts))
+            return View(buttons=buttons, texts=tuple(texts))
         return View()
 
     def _camera_view(self, lay: Layout, text: Callable[..., Text]) -> View:

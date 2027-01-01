@@ -14,6 +14,7 @@ MAX_SCREEN_SHARE = 0.4      # of the screen's area
 SAME_EDGE = 6               # px; all four edges this close: the same thing
 SAME_OVERLAP = 0.85         # or this much intersection over union
 MOVED_PX = 40               # how far a target may move and keep its id
+STAR_NAMES = ("Starred", "Not starred")     # Gmail's star, on and off
 
 # Windows UI Automation control type ids.
 BUTTON, CHECKBOX, COMBOBOX, EDIT, HYPERLINK = 50000, 50002, 50003, 50004, 50005
@@ -76,6 +77,7 @@ def candidates(elements, screen: tuple[int, int], window: Rect,
     covers: the boxes of the windows further in front.
     open_by_double_click: this window's list items are desktop or Explorer icons.
     """
+    elements = list(elements)       # read twice
     screen_box = Rect(0, 0, screen[0], screen[1])
     too_large = MAX_SCREEN_SHARE * screen[0] * screen[1]
     found = []
@@ -94,7 +96,37 @@ def candidates(elements, screen: tuple[int, int], window: Rect,
         double = open_by_double_click and role == "listitem"
         found.append((scope, Target("", element.name.strip(), box, role,
                                     double_click=double)))
-    return found
+    return _one_per_mail(found, elements)
+
+
+def _is_mail_row(row: Rect, class_name: str, elements) -> bool:
+    """A Gmail inbox row: class zA, or a checkbox and a star control inside.
+    Rows of other tables often hold links the user needs, so they do not count."""
+    if "zA" in class_name.split():
+        return True
+    inside = [e for e in elements if _inside(e.rect, row)]
+    return (any(e.control_type == CHECKBOX for e in inside)
+            and any(e.name.strip() in STAR_NAMES for e in inside))
+
+
+def _one_per_mail(found: list[tuple[int, Target]], elements) -> list[tuple[int, Target]]:
+    """Leave out what is clickable inside a kept Gmail row, so that a mail is one
+    candidate. A button or checkbox over the row's centre stays: a click on the
+    row would press it, and the risk check has to see that."""
+    kept = {t.rect for _, t in found if t.role == "row"}
+    mails = {e.rect for e in elements
+             if e.control_type == DATAITEM and e.rect in kept
+             and _is_mail_row(e.rect, e.class_name, elements)}
+
+    def hidden(t: Target) -> bool:
+        if t.role == "row" and t.rect in mails:
+            return False
+        return any(_inside(t.rect, row)
+                   and not (t.role in ("button", "checkbox")
+                            and t.rect.contains(row.centre))
+                   for row in mails)
+
+    return [(s, t) for s, t in found if not hidden(t)]
 
 
 def near_identical(a: Rect, b: Rect) -> bool:

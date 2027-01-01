@@ -3,7 +3,9 @@ import pytest
 
 from secondlook.config import Settings
 from secondlook.contracts import Blink, EyeStatus, SetupResult
-from secondlook.screens.first_run import (SETUP_POINTS, WEAK_WIDEN, FirstRun,
+from secondlook.screens.first_run import (PRACTICE_SKIP_SECONDS, READY,
+                                          READY_SKIPPED, SETUP_POINTS, SKIP,
+                                          SKIP_SOON, WEAK_WIDEN, FirstRun,
                                           SetupGame)
 from secondlook.screens.layout import Layout
 from secondlook.screens.one_dot import OneDot
@@ -111,6 +113,67 @@ def test_whole_first_run(ctx, source):
     screen.on_select("box_a")
     assert Settings.load().first_run_done
     assert finished == [True] and ctx.closed == [screen]
+
+
+def practice_screen(ctx, step):
+    """A first run that has reached the given practice step."""
+    finished = []
+    screen = FirstRun(lambda: finished.append(True))
+    screen.on_open(ctx)
+    screen.on_status(status())
+    screen._setup_done()
+    if step > 1:
+        screen.on_select("box_a")
+    if step > 2:
+        screen.on_widen("box_b")
+    assert screen.practice == step
+    return screen, finished
+
+
+def buttons(screen):
+    return [b.id for b in screen.view(1920, 1080).buttons]
+
+
+@pytest.mark.parametrize("step", [1, 2, 3])
+def test_way_out_of_a_practice_step(ctx, step):
+    screen, finished = practice_screen(ctx, step)
+    assert SKIP_SOON in words(screen)
+    run(screen, ctx, PRACTICE_SKIP_SECONDS - 1)
+    assert buttons(screen) == ["box_a", "box_b"]
+    screen.on_select("skip")                        # not offered yet
+    assert not finished
+    run(screen, ctx, 1.5)
+    assert buttons(screen) == ["skip"]
+    assert screen.view(1920, 1080).buttons[0].label == SKIP
+    assert SKIP_SOON not in words(screen)
+    assert blink(screen, ctx) is False              # the engine selects
+    screen.on_select("skip")
+    assert Settings.load().first_run_done
+    assert ctx.said == [READY_SKIPPED]
+    assert finished == [True] and ctx.closed == [screen]
+
+
+def test_way_out_does_not_count_without_a_face(ctx):
+    screen, _ = practice_screen(ctx, 1)
+    screen.on_status(status(face=False))
+    run(screen, ctx, PRACTICE_SKIP_SECONDS * 3)
+    assert buttons(screen) == ["box_a", "box_b"]
+    screen.on_status(status())
+    run(screen, ctx, PRACTICE_SKIP_SECONDS + 0.5)
+    assert buttons(screen) == ["skip"]
+
+
+def test_way_out_clock_restarts_each_step(ctx):
+    screen, finished = practice_screen(ctx, 1)
+    run(screen, ctx, PRACTICE_SKIP_SECONDS - 1)
+    screen.on_select("box_a")
+    run(screen, ctx, PRACTICE_SKIP_SECONDS - 1)
+    assert buttons(screen) == ["box_a", "box_b"]
+    screen.on_widen("box_b")
+    run(screen, ctx, PRACTICE_SKIP_SECONDS - 1)
+    assert buttons(screen) == ["box_a", "box_b"]
+    screen.on_select("box_b")                       # the normal way still works
+    assert finished == [True] and ctx.said == [READY]
 
 
 def test_dot_skipped_after_three_and_too_few_restarts(ctx, source):
