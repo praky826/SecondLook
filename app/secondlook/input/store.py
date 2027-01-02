@@ -9,7 +9,9 @@ from pathlib import Path
 from .. import paths
 from .features import FEATURE_COUNT
 
-VERSION = 1
+# 2: features no longer depend on the head, and the head's place is saved. A version 1
+# file has no head place, so it cannot be converted: it is ignored and setup runs again.
+VERSION = 2
 
 
 def calibration_file() -> Path:
@@ -31,21 +33,26 @@ def _numbers(value, count: int) -> bool:
 
 
 def load(path: Path | None = None) -> dict | None:
-    """The saved calibration, or None if there is none or it is broken."""
+    """The saved calibration, or None if there is none, it is broken or it is old."""
     try:
         data = json.loads(Path(path or calibration_file()).read_text(encoding="utf-8"))
         if data["version"] != VERSION:
             return None
-        pairs = ("screen", "straight", "place", "offset")
-        good = (all(_numbers(data[name], 2) for name in pairs)
-                and _numbers([data["normal"]], 1)
+        count = len(data["rows"])
+        good = (count > 0
+                and _numbers(data["screen"], 2) and min(data["screen"]) > 0
+                and _numbers(data["straight"], 2) and _numbers(data["home"], 6)
+                and _numbers([data["normal"], data["width_mm"]], 2)
+                and data["width_mm"] > 0
                 and (data["wide"] is None or _numbers([data["wide"]], 1))
-                and len(data["rows"]) == len(data["targets"]) > 0
+                and (data["lid"] is None or _numbers(data["lid"], FEATURE_COUNT))
+                and len(data["directions"]) == count
+                and _numbers(data["weights"], count)
+                and min(data["weights"]) >= 0 and sum(data["weights"]) > 0
                 and all(_numbers(r, FEATURE_COUNT) for r in data["rows"])
-                and all(_numbers(t, 2) for t in data["targets"])
-                and all(len(e) == 3 and _numbers(e[0], FEATURE_COUNT)
-                        and _numbers(e[1], 2) and _numbers([e[2]], 1) and e[2] > 0
-                        for e in data["learned"]))
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                and all(_numbers(d, 2) for d in data["directions"])
+                and all(len(e) == 3 and _numbers(e[0], 2) and _numbers(e[1], 2)
+                        and _numbers([e[2]], 1) and e[2] > 0 for e in data["looks"]))
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None
     return data if good else None

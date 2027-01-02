@@ -202,6 +202,10 @@ def test_failed_fit_shows_the_reason(ctx, source):
     blink(game, ctx)
     until(game, ctx, lambda: game.stage == "again")
     assert "The dots did not fit." in words(game)
+    assert buttons(game) == ["again"]
+    blink(game, ctx)                                # a blink alone is enough to retry
+    assert game.stage == "dot" and game.index == 0
+    assert source.setup_calls.count(("begin_setup",)) == 2
 
 
 @pytest.mark.parametrize("ok", [True, False])

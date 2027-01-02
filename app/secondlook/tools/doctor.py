@@ -57,6 +57,21 @@ def camera_status() -> str:
         return f"could not be checked: {type(error).__name__}"
 
 
+def width_report(reported: float | None) -> list[str]:
+    """The width of the screen that the gaze calculation will use, in plain words."""
+    from ..input.webcam import usable_width_mm
+
+    used = usable_width_mm(reported)
+    if reported is None:
+        said = "Screen width: Windows did not say"
+    else:
+        said = f"Screen width reported by Windows: {reported:.0f} mm ({reported / 10:.1f} cm)"
+    if used != reported:
+        said += f". SecondLook will use {used:.0f} mm ({used / 10:.1f} cm) instead"
+    return [said, "  Measure the lit part of the screen from left to right with a ruler. "
+                  "If it differs by more than 1 cm, please report both numbers."]
+
+
 def mail_report(page, size: tuple[int, int] | None = None) -> list[str]:
     """What the reply flow's own reader gets from this page: yes/no and lengths."""
     if not gmail.is_gmail(page):
@@ -75,6 +90,15 @@ def _check_windows() -> dict:
     width, height = windows.screen_size()
     print(f"Screen: {width}x{height} physical pixels")
     dump: dict = {"screen": [width, height]}
+    try:
+        from ..input.webcam import reported_width_mm
+
+        reported = reported_width_mm()
+        dump["screen_width_mm"] = reported
+        for line in width_report(reported):
+            print(line)
+    except Exception as error:
+        print(f"Screen width: could not be checked ({type(error).__name__})")
     try:
         reader = uia.reader()
     except Exception as error:
@@ -138,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Camera: {camera_status()}")
     else:
         print(f"This is {platform.system()}, not Windows. NOT checked here: Windows "
-              "version, scaling, screen size, camera, clickable things, scan time, "
+              "version, scaling, screen size and width, camera, clickable things, scan time, "
               "mail text.")
 
     print("Key settings (present or not; values are never shown):")

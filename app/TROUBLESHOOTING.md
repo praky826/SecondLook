@@ -39,8 +39,10 @@ A helper with a mouse can always quit: the tray icon near the clock, or the
 | "No face found" | Face the camera, with light in front of you |
 | "Your eyes cannot be seen well." | Reduce glare on glasses, sit closer, add light |
 | "Head turned: paused." | Face the screen |
-| "You moved: sit as you did during setup." | Sit as before, or redo setup |
+| "You moved: sit as you did during setup." | Sit as before, or redo setup. Small movements no longer show this |
 | "Only some of 13 dots could be measured" | More light in front, head still, try again |
+| "The dots did not fit together." | Look at each dot until it moves, with more light in front. A long blink starts the dots again. If it keeps coming, a helper can quit; an earlier setup is kept and used at the next start |
+| Setup comes back by itself after an update, or with another screen | This is meant: the saved setup does not fit any more. Do it once |
 | "Widening was hard to see." | Redo setup and hold your eyes wide, or set **Widen strength** to Easy |
 
 ## Aim, blink and widen
@@ -49,6 +51,7 @@ A helper with a mouse can always quit: the tray icon near the clock, or the
 |---|---|
 | The glow is on the wrong thing | Widen for the next one. Widen 5 times in a row for the one-dot box |
 | Still wrong | **Redo setup** (Settings, tray or Helper menu) |
+| The aim is good when you sit still, but wrong after you turn or move your head | Run `check.bat` and compare the screen width it prints with a ruler. Report both if they differ by more than 1 cm. Check that the camera is above the middle of the screen |
 | Clicks you did not mean | Settings, **Blink length**: Long |
 | Long blinks ignored | Settings, **Blink length**: Short |
 | The glow jumps by itself | Settings, **Widen strength**: Firm |

@@ -77,6 +77,13 @@ checked (for example a test mail open in "Gmail (SecondLook)"). It prints what
 it could find, how long a scan took, whether the mail text was read and whether
 the camera opens.
 
+It also prints the **width of the screen** that Windows reports. Measure the lit
+part of the screen from left to right with a ruler and compare. SecondLook uses
+this width to work out where you look when your head has moved. If it is wrong,
+head movement is corrected wrongly and the aim can get worse. There is no
+setting for it yet, so please report both numbers if they differ by more than
+1 cm. This has not been tried on Windows.
+
 ## First run
 
 Double-click **SecondLook** on the desktop (or `run.bat`). Sit as you will sit
@@ -86,12 +93,20 @@ when using it, with light in front of you.
 2. **Camera check:** face found, enough light, eyes visible. Long blink to
    continue.
 3. **Setup game:** look at 13 dots, then one long blink and one widen. It is
-   designed to take about 30 seconds. Keep your head still.
+   designed to take about 30 seconds. Keep your head still. If the dots make no
+   sense together, it says so, and a long blink starts the dots again.
 4. **Practice:** click a box, then reject one with a widen. After 20 seconds
    without success in a step you can skip it.
 
 At later starts there is one box in the middle: look at it and long blink to
 correct the aim.
+
+**After this update you do setup once more.** The way SecondLook works out your
+gaze has changed, and a setup saved by an older version is not used. The same
+happens when you change to a screen of another size.
+
+The camera should sit above the middle of the screen you use, as on most
+laptops. The calculation assumes this.
 
 ## Using it
 
@@ -180,12 +195,22 @@ Python stays installed; remove it from Windows settings if you want.
 **Eyes and aim**
 - Webcam gaze is rough: about 2.4 to 4.5 cm in one study
   (arxiv.org/pdf/2611.04946). Small, closely packed targets are hard.
-- Head movement, lighting and glasses affect it. A turned head pauses blink and
-  widen detection.
+- Lighting and glasses affect it. A turned head pauses blink and widen detection.
+- SecondLook now measures where your head is and corrects for it. In simulations
+  this helped; **it has not been tried on a real face**, so nobody knows yet
+  whether the aim is better. It depends on the right screen width (see
+  `check.bat`) and on a camera above the middle of the screen. Small head turns
+  are probably corrected only in part.
+- "You moved" shows only after a large change, because smaller ones are
+  calculated.
+- Setup leaves out one or two dots that do not fit the others. It does not tell
+  you.
+- Setup can be refused when the dots make no sense together. You can only try
+  again or ask a helper to quit; the earlier setup is kept for the next start.
 - Accidental blinks and widens can happen. Widening often can tire the eyes.
 - A weak widen may be hard to detect; setup warns about it.
-- Learning keeps only about your last 10 clicks beside the setup. Redoing setup
-  starts again.
+- Learning keeps one small correction from your last 20 clicks on small targets.
+  Redoing setup starts again, and so does the one-box correction.
 
 **What it can control**
 - The main screen only. The lock screen and administrator prompts probably
@@ -232,7 +257,8 @@ Python stays installed; remove it from Windows settings if you want.
 ## Where it stands
 
 **Tested:** automated tests on Linux (218 passed at the last full run, before
-the tests for these guides were added), on a made-up desktop and inbox with
+the new gaze calculation and the tests for it and for these guides were added),
+on a made-up desktop and inbox with
 scripted eye events, and made-up AI and Gmail pages.
 
 **Not tested:** Windows, the `.bat` files, a webcam, real eyes, real Chrome and
@@ -241,7 +267,8 @@ Gmail, a real AI service, 125% scaling.
 **An earlier test script, not this app,** on the builder's own face and webcam
 (one person only): blink and widen detection worked, with an occasional false
 widen. The gaze cursor was fairly close for 5 to 10 seconds and then badly wrong
-(average miss 199 px on 1920x1080). A fix was made and has not been re-tried.
+(average miss 199 px on 1920x1080). Since then the way the gaze is worked out
+has been replaced. The new way was tested only in simulations.
 
 ## Related work
 

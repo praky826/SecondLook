@@ -173,6 +173,16 @@ def test_camera_check_opens_like_the_app(monkeypatch, default_opens, tried):
     assert calls == tried
 
 
+@pytest.mark.parametrize("reported, words", [
+    (344.0, "reported by Windows: 344 mm (34.4 cm)"),
+    (5000.0, "SecondLook will use 320 mm"),
+    (None, "Windows did not say. SecondLook will use 320 mm")])
+def test_screen_width_is_shown_for_a_ruler(reported, words):
+    lines = doctor.width_report(reported)
+    assert words in lines[0] and "ruler" in lines[1]
+    assert ("will use" in lines[0]) == (reported != 344.0)
+
+
 def test_mail_report_uses_the_reply_reader_and_shows_no_text():
     fake = FakeDesktop()
     assert doctor.mail_report(fake.read_page()) == [

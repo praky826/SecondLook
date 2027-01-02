@@ -1,6 +1,8 @@
 """Measuring: the report from a made-up metrics file, and the five check dots."""
 import json
 
+import pytest
+
 from secondlook.contracts import Blink, Gaze
 from secondlook.screens.gaze_check import (CHECK_POINTS, RECORD_SECONDS, SETTLE_SECONDS,
                                            GazeCheck)
@@ -117,6 +119,19 @@ def test_five_dots_give_the_average_miss_and_log_it():
     assert "30 px, 3.0%" in screen.result
     assert screen.on_blink(Blink(now, now))
     assert done == [True] and ctx.closed == [screen]
+
+
+def test_the_log_says_what_the_miss_is_made_of():
+    ctx = Ctx()
+    screen = GazeCheck(lambda: None)
+    screen.on_open(ctx)
+    now = 0.0
+    for _ in CHECK_POINTS:
+        now = look(screen, 10, now + 1)
+    [(_, numbers)] = ctx.logged
+    assert (numbers["shift_x"], numbers["shift_y"]) == (10, 0)
+    assert numbers["wobble_px"] == 0
+    assert numbers["per_second"] == pytest.approx(6 / RECORD_SECONDS, abs=0.1)
 
 
 def test_without_setup_it_only_says_so():

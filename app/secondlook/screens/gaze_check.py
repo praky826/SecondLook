@@ -45,6 +45,9 @@ class GazeCheck(Screen):
         self.stage = "dot"          # "dot", "result", "not_set_up" or "closed"
         self.index = 0
         self.misses: list[float] = []
+        self.shifts: list[Point] = []   # the same misses with their direction
+        self.wobbles: list[float] = []
+        self.rates: list[float] = []    # gaze points a second
         self.result = ""            # one line, once all five are measured
         self.face = True
         self._restart_clock()
@@ -88,7 +91,11 @@ class GazeCheck(Screen):
         size = self.ctx.desktop.size()
         median = (statistics.median(x for x, _ in self.samples),
                   statistics.median(y for _, y in self.samples))
-        self.misses.append(math.dist(median, self._point(size)))
+        point = self._point(size)
+        self.misses.append(math.dist(median, point))
+        self.shifts.append((median[0] - point[0], median[1] - point[1]))
+        self.wobbles.append(statistics.median(math.dist(s, median) for s in self.samples))
+        self.rates.append(len(self.samples) / (self.elapsed - SETTLE_SECONDS))
         self._restart_clock()
         self.index += 1
         if self.index == len(CHECK_POINTS):
@@ -102,7 +109,12 @@ class GazeCheck(Screen):
                        f"{share * 100:.1f}% of the screen width.")
         if self.dev:
             self.result += " (developer mode: this is the mouse, not your eyes)"
+        # What the miss is made of: a common shift, or wobble, or neither (wrong scale).
         self.ctx.log(EVENT, miss_px=round(miss, 1), miss_share=round(share, 4),
+                     shift_x=round(statistics.fmean(x for x, _ in self.shifts), 1),
+                     shift_y=round(statistics.fmean(y for _, y in self.shifts), 1),
+                     wobble_px=round(statistics.median(self.wobbles), 1),
+                     per_second=round(statistics.fmean(self.rates), 1),
                      screen_w=width, dots=len(self.misses), dev=int(self.dev))
 
     # --- eye actions ------------------------------------------------------------
